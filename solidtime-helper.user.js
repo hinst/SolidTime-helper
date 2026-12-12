@@ -13,12 +13,29 @@
 (function () {
 	'use strict';
 
+	/**
+	 * @typedef {{id:string,start:string,end:string|null,description:string|null,type:string}} TimerEntry
+	 */
+	/**
+	 * XMLHttpRequest carrying the helper's own tracking properties.
+	 * @typedef {XMLHttpRequest & {
+	 *   __stHelperMethod?: string,
+	 *   __stHelperUrl?: string,
+	 *   __stHelperOwnPoll?: boolean,
+	 * }} StXhr
+	 */
+
 	// ==================================================================
 	// Feature 1: sort reporting table by duration (desc)
 	// ==================================================================
 
+	/**
+	 * @param {{seconds?:number}} a
+	 * @param {{seconds?:number}} b
+	 */
 	const bySecondsDesc = (a, b) => (b.seconds ?? 0) - (a.seconds ?? 0);
 
+	/** @param {string} url */
 	function isTableAggregateUrl(url) {
 		return (
 			url.includes('/time-entries/aggregate') &&
@@ -28,6 +45,10 @@
 		);
 	}
 
+	/**
+	 * @param {string} text
+	 * @returns {string|null}
+	 */
 	function sortPayload(text) {
 		const json = JSON.parse(text);
 		const data = json?.data;
@@ -41,6 +62,7 @@
 		return JSON.stringify(json);
 	}
 
+	/** @param {XMLHttpRequest} xhr */
 	function observeSortXhr(xhr) {
 		// readystatechange(4) fires before axios' onload handler reads
 		// the body, so patching here is early enough.
@@ -75,20 +97,28 @@
 	// State
 	// ------------------------------------------------------------------
 
-	/** @type {{id:string,start:string,description:string|null,type:string}|null} */
+	/** @type {TimerEntry|null} */
 	let current = null;
+	/** @type {string|null} */
 	let lastAppliedTitle = null;
 	let baseTitle = document.title.replace(TITLE_PREFIX_RE, '');
-	let faviconOriginals = null; // [{el, href}]
+	/** @type {{el:HTMLLinkElement,href:string|null}[]|null} */
+	let faviconOriginals = null;
+	/** @type {HTMLDivElement|null} */
 	let badge = null;
+	/** @type {HTMLSpanElement|null} */
 	let badgeTime = null;
+	/** @type {HTMLSpanElement|null} */
 	let badgeDesc = null;
+	/** @type {HTMLSpanElement|null} */
 	let badgeDot = null;
 
+	/** @param {TimerEntry|null} entry */
 	function isRunning(entry) {
 		return !!entry && !!entry.start && entry.end === null;
 	}
 
+	/** @param {TimerEntry|null} entry */
 	function setState(entry) {
 		const next = isRunning(entry) ? entry : null;
 		const wasRunning = current !== null;
@@ -112,6 +142,7 @@
 		return Math.max(0, Math.floor((Date.now() - startMs) / 1000));
 	}
 
+	/** @param {number} totalSeconds */
 	function formatDuration(totalSeconds) {
 		const h = Math.floor(totalSeconds / 3600);
 		const m = Math.floor((totalSeconds % 3600) / 60);
@@ -141,7 +172,7 @@
 			if (document.title === lastAppliedTitle) document.title = baseTitle;
 			lastAppliedTitle = null;
 		}
-		if (badge && current) {
+		if (badge && badgeTime && current) {
 			badgeTime.textContent = formatDuration(elapsedSeconds());
 		}
 	}
@@ -150,12 +181,13 @@
 	// Favicon (canvas-generated, original restored on stop)
 	// ------------------------------------------------------------------
 
+	/** @param {'work'|'break'} kind */
 	function makeFavicon(kind) {
 		const size = 32;
 		const canvas = document.createElement('canvas');
 		canvas.width = size;
 		canvas.height = size;
-		const ctx = canvas.getContext('2d');
+		const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 		const color = kind === 'break' ? '#f59e0b' : '#ef4444';
 		ctx.beginPath();
 		ctx.arc(size / 2, size / 2, 14, 0, Math.PI * 2);
@@ -181,10 +213,14 @@
 		return canvas.toDataURL('image/png');
 	}
 
+	/** @returns {HTMLLinkElement[]} */
 	function iconLinks() {
-		return Array.from(document.querySelectorAll('link[rel~="icon"]'));
+		return /** @type {HTMLLinkElement[]} */ (
+			Array.from(document.querySelectorAll('link[rel~="icon"]'))
+		);
 	}
 
+	/** @param {'work'|'break'} kind */
 	function applyFavicon(kind) {
 		const links = iconLinks();
 		if (!links.length) return;
@@ -246,7 +282,7 @@
 
 	function updateBadge() {
 		ensureBadge();
-		if (!badge) return;
+		if (!badge || !badgeDot || !badgeTime || !badgeDesc) return;
 		if (!current) {
 			badge.style.display = 'none';
 			return;
@@ -263,12 +299,17 @@
 	// Passive observation of the app's own timer API traffic
 	// ------------------------------------------------------------------
 
+	/**
+	 * @param {string} text
+	 * @returns {TimerEntry|null}
+	 */
 	function entryFromPayload(text) {
 		const json = JSON.parse(text);
 		const data = json && json.data;
 		return data && typeof data === 'object' && data.id ? data : null;
 	}
 
+	/** @param {StXhr} xhr */
 	function observeTimerXhr(xhr) {
 		const url = xhr.__stHelperUrl || '';
 		const method = (xhr.__stHelperMethod || 'GET').toUpperCase();
@@ -326,7 +367,7 @@
 	function poll() {
 		const token = xsrfToken();
 		if (!token) return; // logged out / login page
-		const xhr = new XMLHttpRequest();
+		const xhr = /** @type {StXhr} */ (new XMLHttpRequest());
 		xhr.__stHelperOwnPoll = true;
 		xhr.open('GET', ACTIVE_URL, true);
 		xhr.withCredentials = true;
@@ -351,20 +392,36 @@
 	// adapter (NOT fetch), so we patch XHR at the prototype level.
 	// ==================================================================
 
-	const origOpen = XMLHttpRequest.prototype.open;
+	const origOpen =
+		/** @type {(this: XMLHttpRequest, method: string, url: string|URL, async?: boolean, username?: string|null, password?: string|null) => void} */ (
+			XMLHttpRequest.prototype.open
+		);
 	const origSend = XMLHttpRequest.prototype.send;
 
-	XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-		this.__stHelperMethod = String(method);
-		this.__stHelperUrl = String(url);
-		return origOpen.call(this, method, url, ...rest);
+	/**
+	 * @param {string} method
+	 * @param {string|URL} url
+	 * @param {boolean} [async]
+	 * @param {string|null} [username]
+	 * @param {string|null} [password]
+	 */
+	XMLHttpRequest.prototype.open = function (method, url, async, username, password) {
+		const xhr = /** @type {StXhr} */ (this);
+		xhr.__stHelperMethod = String(method);
+		xhr.__stHelperUrl = String(url);
+		// keep the 2-arg call 2-arg: passing `undefined` as `async`
+		// would coerce to false (synchronous) in the browser
+		if (async === undefined) return origOpen.call(this, method, url);
+		return origOpen.call(this, method, url, async, username, password);
 	};
 
-	XMLHttpRequest.prototype.send = function (...args) {
-		const url = this.__stHelperUrl || '';
-		if (isTableAggregateUrl(url)) observeSortXhr(this);
-		if (!this.__stHelperOwnPoll) observeTimerXhr(this);
-		return origSend.apply(this, args);
+	/** @param {Document|XMLHttpRequestBodyInit|null} [body] */
+	XMLHttpRequest.prototype.send = function (body) {
+		const xhr = /** @type {StXhr} */ (this);
+		const url = xhr.__stHelperUrl || '';
+		if (isTableAggregateUrl(url)) observeSortXhr(xhr);
+		if (!xhr.__stHelperOwnPoll) observeTimerXhr(xhr);
+		return origSend.call(this, body);
 	};
 
 	// ==================================================================
@@ -375,7 +432,8 @@
 	setInterval(poll, POLL_INTERVAL_MS);
 	setTimeout(poll, 1500);
 
-	let focusTimer = null;
+	/** @type {ReturnType<typeof setTimeout>|undefined} */
+	let focusTimer;
 	window.addEventListener('focus', () => {
 		clearTimeout(focusTimer);
 		focusTimer = setTimeout(poll, 1000);
