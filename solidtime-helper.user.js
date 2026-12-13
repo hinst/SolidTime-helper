@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SolidTime helper: timer indicator + sort by duration
 // @namespace    hinst
-// @version      1.0
+// @version      1.0.1
 // @description  Shows when a timer is running (live elapsed time in the tab title, colored favicon, on-page badge) and sorts the reporting table rows from most to least time-consuming.
 // @match        http://192.168.178.29:30003/*
 // @match        https://app.solidtime.io/*
@@ -12,6 +12,16 @@
 
 (function () {
 	'use strict';
+
+	// Some userscript managers ignore the port in @match (Chrome
+	// match-pattern semantics), so this script can get injected into other
+	// apps on the same host (e.g. n8n on port 80). Enforce the origin at
+	// runtime before patching XHR or starting any timers/polls.
+	const ALLOWED_ORIGINS = new Set([
+		'http://192.168.178.29:30003',
+		'https://app.solidtime.io',
+	]);
+	if (!ALLOWED_ORIGINS.has(location.origin)) return;
 
 	/**
 	 * @typedef {{id:string,start:string,end:string|null,description:string|null,type:string}} TimerEntry
